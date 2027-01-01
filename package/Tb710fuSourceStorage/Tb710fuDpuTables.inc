@@ -85,7 +85,12 @@ for (unsigned i = 0; valid && i < bytes / 4096; ++i) valid = page(i) != 0;
 gDpuLock = valid ? IOLockAlloc() : nullptr;
 if (!gDpuLock) { tables->release(); native_ufs_dpu_state = 0xdead0012; return; }
 
-bzero(l1, bytes);
+/* Avoid bzero/dc zva (ESR 0x96000061) on non-cacheable/device-mapped DMA tables. */
+{
+    volatile uint64_t *z = reinterpret_cast<volatile uint64_t *>(l1);
+    for (size_t k = 0; k < bytes / sizeof(uint64_t); ++k) z[k] = 0;
+    __asm__ volatile("dsb sy" ::: "memory");
+}
 const uint64_t pa = page(0);
 
 // L1 entry for the compositor window's 1 GiB group, then its L3 tables.
