@@ -1,0 +1,60 @@
+name: TB710FU OPDTouchControl (Virtual Keyboard & Touch Suite)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tb710fu-opd-touch-control
+  cancel-in-progress: false
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+defaults:
+  run:
+    shell: bash
+jobs:
+  build-touch-control:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode 26 toolchain
+        run: |
+          set -euo pipefail
+          if [ ! -d "$DEVELOPER_DIR" ]; then
+            cand="$(ls -d /Applications/Xcode_26*.app/Contents/Developer /Applications/Xcode.app/Contents/Developer 2>/dev/null | head -n 1)"
+            echo "DEVELOPER_DIR=$cand" >> "$GITHUB_ENV"
+            export DEVELOPER_DIR="$cand"
+          fi
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-path
+
+      - name: Build OPDTouchControl.app
+        env:
+          OPD_CODESIGN_ID: "-"
+        run: |
+          set -euo pipefail
+          mkdir -p .work/touch-control-out
+          bash tools/tb710fu-touch-suite/OPDTouchControl/build_and_install.sh "$PWD/.work/touch-control-out"
+          codesign --verify --deep --strict .work/touch-control-out/OPDTouchControl.app
+
+      - name: Package bundle and installer
+        run: |
+          set -euo pipefail
+          stage=".work/touch-control-stage/OPDTouchControl-pkg"
+          mkdir -p "$stage"
+          ditto .work/touch-control-out/OPDTouchControl.app "$stage/OPDTouchControl.app"
+          cp tools/tb710fu-touch-suite/OPDTouchControl/install.sh "$stage/"
+          cp tools/tb710fu-touch-suite/OPDTouchControl/org.unixnu.opd-touch-ui.plist "$stage/"
+          chmod +x "$stage/install.sh"
+          ditto -c -k --sequesterRsrc --keepParent "$stage" .work/OPDTouchControl-pkg.zip
+          shasum -a 256 .work/OPDTouchControl-pkg.zip
+          ls -lh .work/OPDTouchControl-pkg.zip
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: tb710fu-opd-touch-control-${{ github.run_id }}
+          path: .work/OPDTouchControl-pkg.zip
+          retention-days: 14
